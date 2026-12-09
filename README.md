@@ -27,7 +27,9 @@ Everything should be destroyed when not actively being poked at.
 | [08](experiments/08-web-analytics-firehose/) | Web analytics ingestion | Firehose → Lambda → S3 + Cognito |
 | [09](experiments/09-ecs-fargate-spot/) | ECS Fargate on Spot | capacity providers, interruption handling |
 | [12](experiments/12-google-workspace-identity-center/) | Google Workspace → IAM Identity Center | **handoff / not started** — why alopa uses per-account SAML vs IdC; build the IdC alternative in personal org |
+| [13](experiments/13-cloudfront-ipv6-origin-bypass/) | CloudFront IPv6 custom-origin bypass | ALB reachable over public IPv6 |
 | [15](experiments/15-t3code-box/) | T3 Code box | t4g EC2, Tailscale + T3 Connect, **stays applied** |
+| [16](experiments/16-lambda-npm-deps/) | Lambda with bundled npm deps | `terraform apply` runs `npm ci` |
 
 Older experiment iterations (the journey, not just the final state) remain in
 git history — `git log --oneline`.

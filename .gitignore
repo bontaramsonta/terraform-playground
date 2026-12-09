@@ -4,6 +4,7 @@ terraform.tfstate*
 .terraform-version
 *.pem
 node_modules
+build
 logs
 *.zip
 .env
