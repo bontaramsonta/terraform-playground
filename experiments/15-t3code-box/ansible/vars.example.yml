@@ -1,0 +1,16 @@
+# Copy to vars.local.yml, which is git-ignored. This repo is public.
+tailnet: example.ts.net
+
+git_identity:
+  user.name: someone
+  user.email: someone@example.com
+
+# Paths are relative to ~/claude-workspace on the box.
+repos:
+  - path: some-repo
+    url: https://github.com/owner/some-repo.git
+
+# Copied from this Mac once the repos are cloned; existing files are kept.
+workspace_files:
+  - src: ~/some-repo/.env.local
+    dest: some-repo/.env.local

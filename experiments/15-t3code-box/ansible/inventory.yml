@@ -1,0 +1,11 @@
+all:
+  hosts:
+    t3code-box:
+      ansible_user: ubuntu
+      ansible_ssh_private_key_file: ~/.ssh/id_ed25519
+      # Tailscale by default. Pass -e instance_id=i-... to go through SSM instead.
+      ansible_host: "{{ instance_id | default('t3code-box') }}"
+      ansible_ssh_common_args: >-
+        -o StrictHostKeyChecking=accept-new
+        {% if instance_id is defined %}-o ProxyCommand="aws ssm start-session --region {{ region | default('ap-south-1') }}
+        --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p"{% endif %}

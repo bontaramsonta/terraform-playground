@@ -18,13 +18,8 @@ variable "ssh_public_key_path" {
   default = "~/.ssh/id_ed25519.pub"
 }
 
-data "http" "my_ip" {
-  url = "https://checkip.amazonaws.com"
-}
-
 locals {
-  name     = "t3code-box"
-  ssh_cidr = "${chomp(data.http.my_ip.response_body)}/32"
+  name = "t3code-box"
 }
 
 resource "aws_key_pair" "this" {
@@ -81,13 +76,6 @@ resource "aws_security_group" "this" {
   vpc_id = aws_vpc.this.id
 
   ingress {
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = [local.ssh_cidr]
-  }
-
-  ingress {
     description      = "tailscale direct"
     from_port        = 41641
     to_port          = 41641
@@ -133,7 +121,6 @@ resource "aws_instance" "this" {
   vpc_security_group_ids = [aws_security_group.this.id]
   iam_instance_profile   = aws_iam_instance_profile.this.name
   key_name               = aws_key_pair.this.key_name
-  user_data              = file("${path.module}/user_data.sh")
 
   metadata_options {
     http_endpoint = "enabled"
@@ -162,5 +149,5 @@ output "connect" {
 }
 
 output "ssh" {
-  value = "ssh ubuntu@${aws_instance.this.public_ip}"
+  value = "ssh ubuntu@${local.name}"
 }

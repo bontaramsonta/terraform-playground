@@ -1,0 +1,315 @@
+- name: Set up the T3 Code box
+  hosts: t3code-box
+  gather_facts: false
+  vars_files:
+    - vars.local.yml
+  vars:
+    home: /home/ubuntu
+    workspace: "{{ home }}/claude-workspace"
+    ready_file: /var/lib/t3code-box-ready
+  tasks:
+    - name: Wait for the box
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    - name: Wait for cloud-init
+      ansible.builtin.command: cloud-init status --wait
+      register: cloud_init
+      changed_when: false
+      failed_when: cloud_init.rc not in [0, 2]
+      check_mode: false
+
+    - name: System packages
+      become: true
+      tags: system
+      block:
+        - name: Create the apt keyring directory
+          ansible.builtin.file:
+            path: /etc/apt/keyrings
+            state: directory
+            mode: "0755"
+
+        - name: Add apt keys
+          ansible.builtin.get_url:
+            url: "{{ item.url }}"
+            dest: "/etc/apt/keyrings/{{ item.name }}"
+            mode: "0644"
+            force: false
+          loop:
+            - name: githubcli-archive-keyring.gpg
+              url: https://cli.github.com/packages/githubcli-archive-keyring.gpg
+            - name: docker.asc
+              url: https://download.docker.com/linux/ubuntu/gpg
+          loop_control:
+            label: "{{ item.name }}"
+
+        - name: Add apt sources
+          ansible.builtin.copy:
+            dest: "/etc/apt/sources.list.d/{{ item.name }}.list"
+            content: "deb [arch=arm64 signed-by=/etc/apt/keyrings/{{ item.key }}] {{ item.repo }}\n"
+            mode: "0644"
+          loop:
+            - name: github-cli
+              key: githubcli-archive-keyring.gpg
+              repo: https://cli.github.com/packages stable main
+            - name: docker
+              key: docker.asc
+              repo: https://download.docker.com/linux/ubuntu noble stable
+          loop_control:
+            label: "{{ item.name }}"
+
+        - name: Add the Node 22 apt source
+          ansible.builtin.shell: |
+            set -euo pipefail
+            curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+          args:
+            executable: /bin/bash
+            creates: /etc/apt/sources.list.d/nodesource.sources
+
+        - name: Install apt packages
+          ansible.builtin.apt:
+            update_cache: true
+            cache_valid_time: 3600
+            name:
+              - build-essential
+              - containerd.io
+              - curl
+              - docker-buildx-plugin
+              - docker-ce
+              - docker-ce-cli
+              - docker-compose-plugin
+              - ffmpeg
+              - fonts-noto-core
+              - gh
+              - git
+              - imagemagick
+              - jq
+              # System Node is for global CLIs; projects use the Vite+ Node.
+              - nodejs
+              - ripgrep
+              - rsync
+              - unzip
+              - xvfb
+
+        - name: Install Chrome
+          ansible.builtin.shell: |
+            set -euo pipefail
+            curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_arm64.deb -o /tmp/google-chrome.deb
+            DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/google-chrome.deb
+            rm /tmp/google-chrome.deb
+          args:
+            executable: /bin/bash
+            creates: /usr/bin/google-chrome
+
+        - name: Keep Chrome updated
+          ansible.builtin.copy:
+            src: 51unattended-upgrades-google-chrome
+            dest: /etc/apt/apt.conf.d/51unattended-upgrades-google-chrome
+            mode: "0644"
+
+        - name: Install Tailscale
+          ansible.builtin.shell: |
+            set -euo pipefail
+            curl -fsSL https://tailscale.com/install.sh | sh
+          args:
+            executable: /bin/bash
+            creates: /usr/bin/tailscale
+
+        - name: Install the AWS CLI
+          ansible.builtin.command: snap install aws-cli --classic
+          args:
+            creates: /snap/bin/aws
+
+        - name: Install agent-browser
+          ansible.builtin.command: /usr/bin/npm install -g agent-browser
+          args:
+            creates: /usr/bin/agent-browser
+
+        - name: Let ubuntu use Docker
+          ansible.builtin.user:
+            name: ubuntu
+            groups: docker
+            append: true
+
+        - name: Start Docker
+          ansible.builtin.systemd_service:
+            name: "{{ item }}"
+            state: started
+            enabled: true
+          loop:
+            - containerd
+            - docker
+
+        - name: Set the pretty hostname
+          ansible.builtin.command: hostnamectl set-hostname --pretty t3code-box
+          args:
+            creates: /etc/machine-info
+
+        - name: Keep ubuntu's services running after logout
+          ansible.builtin.command: loginctl enable-linger ubuntu
+          args:
+            creates: /var/lib/systemd/linger/ubuntu
+
+    - name: User tools
+      tags: tools
+      block:
+        - name: Install T3 Code
+          ansible.builtin.shell: |
+            set -euo pipefail
+            curl -fsSL https://t3.codes/install.sh | sh
+          args:
+            executable: /bin/bash
+            creates: "{{ home }}/.local/bin/t3"
+
+        - name: Install Claude Code
+          ansible.builtin.shell: |
+            set -euo pipefail
+            curl -fsSL https://claude.ai/install.sh | bash
+          args:
+            executable: /bin/bash
+            creates: "{{ home }}/.local/bin/claude"
+
+        - name: Install Vite+ with Node 24 and Bun
+          ansible.builtin.shell: |
+            set -euo pipefail
+            curl -fsSL https://vite.plus -o /tmp/vp-install.sh
+            VP_NODE_MANAGER=yes bash /tmp/vp-install.sh </dev/null
+            rm /tmp/vp-install.sh
+            . "$HOME/.config/vite-plus/env"
+            vp env default node@24
+            vp env default bun@1.4.4
+          args:
+            executable: /bin/bash
+            chdir: /tmp
+            creates: "{{ home }}/.config/vite-plus/config.json"
+
+        - name: Install the Resend CLI
+          ansible.builtin.command: /usr/bin/npm install -g --prefix {{ home }}/.local resend-cli
+          args:
+            creates: "{{ home }}/.local/bin/resend"
+
+        - name: Install T3 browser dependencies
+          become: true
+          ansible.builtin.shell: "{{ home }}/.local/bin/t3 browser setup && touch {{ ready_file }}"
+          args:
+            creates: "{{ ready_file }}"
+
+    - name: User config
+      tags: config
+      block:
+        - name: Create config directories
+          ansible.builtin.file:
+            path: "{{ home }}/{{ item.path }}"
+            state: directory
+            mode: "{{ item.mode }}"
+          loop:
+            - { path: .claude, mode: "0775" }
+            - { path: .claude/skills, mode: "0755" }
+            - { path: .agent-browser, mode: "0700" }
+            - { path: .aws, mode: "0775" }
+            - { path: claude-workspace/alopa, mode: "0755" }
+          loop_control:
+            label: "{{ item.path }}"
+
+        - name: Write CLAUDE.md
+          ansible.builtin.template:
+            src: CLAUDE.md.j2
+            dest: "{{ home }}/.claude/CLAUDE.md"
+            mode: "0664"
+
+        - name: Write the agent-browser config
+          ansible.builtin.copy:
+            src: agent-browser.json
+            dest: "{{ home }}/.agent-browser/config.json"
+            mode: "0644"
+
+        - name: Copy the AWS config from this Mac
+          ansible.builtin.copy:
+            src: ~/.aws/config
+            dest: "{{ home }}/.aws/config"
+            mode: "0600"
+            force: false
+
+        - name: Set the git identity
+          community.general.git_config:
+            scope: global
+            name: "{{ item.key }}"
+            value: "{{ item.value }}"
+          loop: "{{ git_identity | dict2items }}"
+
+        # Follows the skill symlinks. Skills that exist only on the box are kept.
+        - name: Copy Claude skills from this Mac
+          ansible.posix.synchronize:
+            src: ~/.claude/skills/
+            dest: "{{ home }}/.claude/skills/"
+            archive: false
+            recursive: true
+            perms: true
+            times: true
+            copy_links: true
+            use_ssh_args: true
+            rsync_opts:
+              - --exclude=/.trash
+              - --exclude=/synced
+              - --exclude=.DS_Store
+              - --exclude=__pycache__
+
+    # These need the interactive sign-ins, so they skip until a second run.
+    - name: Signed-in setup
+      tags: workspace
+      block:
+        - name: Check the GitHub sign-in
+          ansible.builtin.command: gh auth status --hostname github.com
+          register: gh_auth
+          changed_when: false
+          failed_when: false
+          check_mode: false
+
+        - name: Check the Tailscale sign-in
+          ansible.builtin.command: tailscale status --json
+          register: tailscale_status
+          changed_when: false
+          failed_when: false
+          check_mode: false
+
+        - name: Use gh for git credentials
+          ansible.builtin.command: gh auth setup-git
+          changed_when: false
+          when: gh_auth.rc == 0
+
+        - name: Clone repos
+          ansible.builtin.git:
+            repo: "{{ item.url }}"
+            dest: "{{ workspace }}/{{ item.path }}"
+            update: false
+          loop: "{{ repos }}"
+          loop_control:
+            label: "{{ item.path }}"
+          when: gh_auth.rc == 0
+
+        - name: Copy workspace files from this Mac
+          ansible.builtin.copy:
+            src: "{{ item.src }}"
+            dest: "{{ workspace }}/{{ item.dest }}"
+            mode: "{{ item.mode | default('0600') }}"
+            force: false
+          loop: "{{ workspace_files }}"
+          loop_control:
+            label: "{{ item.dest }}"
+          diff: false
+          when: gh_auth.rc == 0
+
+        - name: Serve the browser dashboard and dev server on the tailnet
+          ansible.builtin.command: tailscale serve --bg --https={{ item.https }} http://127.0.0.1:{{ item.port }}
+          loop:
+            - { https: 8443, port: 4848 }
+            - { https: 8444, port: 3000 }
+          changed_when: false
+          when: tailscale_status.rc == 0 and (tailscale_status.stdout | from_json).BackendState == 'Running'
+
+        - name: Say what is still signed out
+          ansible.builtin.debug:
+            msg: >-
+              NOT FINISHED, still signed out. The user must do the sign-in steps in README.md (Build)
+              on the box. Then run this playbook again to clone repos and copy .env files.
+          when: gh_auth.rc != 0 or tailscale_status.rc != 0 or (tailscale_status.stdout | from_json).BackendState != 'Running'

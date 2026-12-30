@@ -9,6 +9,7 @@ logs
 *.zip
 .env
 *.tfvars
+vars.local.yml
 **/*.json
 
 # experiment fixtures are part of the record

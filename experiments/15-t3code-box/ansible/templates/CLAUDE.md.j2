@@ -1,0 +1,14 @@
+# Global instructions (t3code-box VPS)
+
+## Browser sessions
+This box is a t4g.large (2 vCPU, 8 GB RAM, no swap). Each Chrome session takes roughly 0.5–1 GB of memory, so close browsers promptly.
+
+- When a browser task is finished, run `agent-browser close` right away. If more than one session was used, run `agent-browser close --all`. Don't leave a browser open "in case it's needed later".
+- Before you end a turn, run `ps -C chrome -o pid=` to check for leftover Chrome processes, and close any you started.
+- Keep a browser open only when the user is actively using it, such as watching it on the phone dashboard, or explicitly asks for it to stay open.
+
+## Logins persist: closing is safe
+- `~/.agent-browser/config.json` makes the persistent Chrome profile `~/.agent-browser/profiles/main` the default. Cookies, localStorage and IndexedDB survive `close`, so closing never logs the user out. Don't pass `--profile` yourself, and don't create throwaway profiles for normal work.
+- When a site needs a login, 2FA or a CAPTCHA, don't ask for the password in chat. Ask the user to finish it on the phone dashboard: `https://t3code-box.{{ tailnet }}:8443`. If the dashboard isn't running, start it with `agent-browser dashboard start --allowed-origins https://t3code-box.{{ tailnet }}:8443`.
+- Only one Chrome can use a profile at a time. If another browser is already using `main`, either wait for it to close, or run the second one with `--profile ~/.agent-browser/profiles/<task-name>`. That second profile doesn't have the user's logins.
+- The profile directory holds live login sessions. Never print, copy, upload or commit anything from `~/.agent-browser/profiles/`.

@@ -1,0 +1,4 @@
+// Keep the agent-browser Chrome current; Google's apt repo is outside the stock allowed origins.
+Unattended-Upgrade::Origins-Pattern {
+        "origin=Google LLC,archive=stable,label=Google";
+};
