@@ -51,9 +51,11 @@ t3 pair --tailscale --ttl 30m             # https://t3code-box.<tailnet>.ts.net/
 ```
 
 Run the playbook again, now over Tailscale. It clones the repos, copies the
-`.env` files and sets up `tailscale serve`:
+`.env` files and sets up `tailscale serve`. A rebuilt box has a new SSH host
+key, so forget the old one first:
 
 ```sh
+ssh-keygen -R t3code-box
 ansible-playbook site.yml
 ```
 
